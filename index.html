@@ -1,0 +1,1324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAY Options Intelligence — NSE F&O Signal Engine</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg: #070a0f;
+    --bg2: #0c1018;
+    --bg3: #111825;
+    --border: #1e2d3d;
+    --border2: #243447;
+    --text: #c8d8e8;
+    --text2: #7a9ab8;
+    --text3: #4a6a88;
+    --accent: #00d4ff;
+    --accent2: #0099cc;
+    --bull: #00e676;
+    --bull2: #00a854;
+    --bear: #ff3d5a;
+    --bear2: #cc1a35;
+    --warn: #ffaa00;
+    --neutral: #7a9ab8;
+    --glow: 0 0 20px rgba(0, 212, 255, 0.15);
+    --glow-bull: 0 0 20px rgba(0, 230, 118, 0.2);
+    --glow-bear: 0 0 20px rgba(255, 61, 90, 0.2);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0, 212, 255, 0.015) 2px,
+      rgba(0, 212, 255, 0.015) 4px
+    );
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  /* Corner brackets for terminal feel */
+  .bracket-tl::before, .bracket-br::after {
+    content: '';
+    position: absolute;
+    width: 12px; height: 12px;
+    border-color: var(--accent);
+    border-style: solid;
+  }
+
+  /* ── HEADER ── */
+  header {
+    padding: 18px 28px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg2);
+    position: sticky; top: 0; z-index: 100;
+  }
+
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: 0.05em;
+    color: #fff;
+  }
+  .logo span { color: var(--accent); }
+
+  .header-tag {
+    font-size: 9px;
+    letter-spacing: 0.25em;
+    color: var(--text3);
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  .live-indicator {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 10px; color: var(--text3);
+    letter-spacing: 0.15em;
+  }
+  .pulse {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--bull);
+    box-shadow: 0 0 8px var(--bull);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.8); }
+  }
+
+  /* ── MAIN LAYOUT ── */
+  .main { padding: 24px; display: flex; flex-direction: column; gap: 20px; max-width: 1600px; margin: 0 auto; }
+
+  /* ── UPLOAD ZONE ── */
+  .upload-section {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+  }
+
+  .upload-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+  .upload-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 3px; height: 100%;
+    background: var(--border2);
+    transition: background 0.2s;
+  }
+  .upload-card:hover { border-color: var(--accent2); background: var(--bg3); }
+  .upload-card:hover::before { background: var(--accent); }
+  .upload-card.loaded::before { background: var(--bull); }
+  .upload-card.loaded { border-color: var(--bull2); }
+
+  .upload-card input { display: none; }
+  .upload-label { cursor: pointer; display: block; }
+
+  .upload-icon { font-size: 20px; margin-bottom: 8px; }
+  .upload-title { font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: #fff; text-transform: uppercase; }
+  .upload-sub { font-size: 9px; color: var(--text3); margin-top: 4px; letter-spacing: 0.05em; }
+  .upload-status { font-size: 9px; margin-top: 8px; color: var(--text3); }
+  .upload-status.ok { color: var(--bull); }
+
+  /* ── ANALYZE BUTTON ── */
+  .analyze-row { display: flex; gap: 12px; align-items: center; }
+
+  .btn-analyze {
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    padding: 12px 32px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+  .btn-analyze::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--accent);
+    transform: translateX(-100%);
+    transition: transform 0.2s;
+    z-index: -1;
+  }
+  .btn-analyze:hover { color: #000; }
+  .btn-analyze:hover::before { transform: translateX(0); }
+  .btn-analyze:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  .btn-clear {
+    background: transparent;
+    border: 1px solid var(--border2);
+    color: var(--text3);
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    padding: 12px 20px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.2s;
+  }
+  .btn-clear:hover { border-color: var(--bear); color: var(--bear); }
+
+  .manual-note { font-size: 9px; color: var(--text3); letter-spacing: 0.05em; }
+
+  /* ── SIGNAL BANNER ── */
+  .signal-banner {
+    display: none;
+    border-radius: 4px;
+    padding: 24px 28px;
+    position: relative;
+    overflow: hidden;
+    animation: fadeIn 0.5s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+
+  .signal-banner.bull { background: linear-gradient(135deg, rgba(0,230,118,0.08), rgba(0,168,84,0.04)); border: 1px solid var(--bull2); box-shadow: var(--glow-bull); }
+  .signal-banner.bear { background: linear-gradient(135deg, rgba(255,61,90,0.08), rgba(204,26,53,0.04)); border: 1px solid var(--bear2); box-shadow: var(--glow-bear); }
+  .signal-banner.neutral { background: linear-gradient(135deg, rgba(0,212,255,0.04), rgba(0,153,204,0.02)); border: 1px solid var(--border2); }
+
+  .signal-top { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+  .signal-action { font-family: 'Syne', sans-serif; font-size: 36px; font-weight: 800; line-height: 1; }
+  .bull .signal-action { color: var(--bull); text-shadow: 0 0 30px rgba(0,230,118,0.4); }
+  .bear .signal-action { color: var(--bear); text-shadow: 0 0 30px rgba(255,61,90,0.4); }
+  .neutral .signal-action { color: var(--accent); }
+
+  .signal-sub { font-size: 11px; color: var(--text2); margin-top: 4px; letter-spacing: 0.1em; }
+
+  .confidence-wrap { text-align: right; }
+  .confidence-label { font-size: 9px; color: var(--text3); letter-spacing: 0.2em; text-transform: uppercase; }
+  .confidence-val { font-family: 'Syne', sans-serif; font-size: 42px; font-weight: 800; line-height: 1; }
+  .bull .confidence-val { color: var(--bull); }
+  .bear .confidence-val { color: var(--bear); }
+  .neutral .confidence-val { color: var(--accent); }
+
+  .signal-reasoning {
+    margin-top: 16px;
+    font-size: 10px;
+    color: var(--text2);
+    line-height: 1.8;
+    border-top: 1px solid var(--border);
+    padding-top: 14px;
+    letter-spacing: 0.04em;
+  }
+  .signal-reasoning strong { color: #fff; }
+
+  /* ── SCORE BARS ── */
+  .score-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    margin-top: 16px;
+  }
+
+  .score-item { }
+  .score-item-label { font-size: 9px; color: var(--text3); letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .score-item-label span { color: var(--text2); font-size: 10px; }
+  .score-bar-bg { background: var(--border); border-radius: 2px; height: 4px; overflow: hidden; }
+  .score-bar-fill { height: 100%; border-radius: 2px; transition: width 1s ease; }
+  .score-bar-fill.bull { background: var(--bull); box-shadow: 0 0 6px rgba(0,230,118,0.5); }
+  .score-bar-fill.bear { background: var(--bear); box-shadow: 0 0 6px rgba(255,61,90,0.5); }
+  .score-bar-fill.neutral { background: var(--accent); }
+
+  /* ── DATA GRID ── */
+  .data-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 900px) { .data-grid { grid-template-columns: 1fr; } }
+
+  .data-panel {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg3);
+  }
+  .panel-title { font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; color: #fff; }
+  .panel-badge { font-size: 9px; padding: 2px 8px; border-radius: 2px; letter-spacing: 0.1em; }
+  .panel-badge.bull { background: rgba(0,230,118,0.1); color: var(--bull); border: 1px solid var(--bull2); }
+  .panel-badge.bear { background: rgba(255,61,90,0.1); color: var(--bear); border: 1px solid var(--bear2); }
+  .panel-badge.neutral { background: rgba(0,212,255,0.1); color: var(--accent); border: 1px solid var(--accent2); }
+
+  /* ── OI TABLE ── */
+  .oi-table-wrap { overflow-x: auto; max-height: 320px; overflow-y: auto; }
+  .oi-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+  .oi-table th {
+    background: var(--bg3);
+    color: var(--text3);
+    font-weight: 400;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-size: 9px;
+    padding: 8px 12px;
+    text-align: right;
+    position: sticky; top: 0;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .oi-table th:first-child { text-align: center; color: var(--accent); }
+  .oi-table td {
+    padding: 7px 12px;
+    text-align: right;
+    border-bottom: 1px solid rgba(30,45,61,0.5);
+    color: var(--text2);
+    white-space: nowrap;
+  }
+  .oi-table td:first-child { text-align: center; color: #fff; font-weight: 700; font-size: 11px; }
+  .oi-table tr:hover td { background: rgba(0,212,255,0.03); }
+  .oi-table tr.atm td { background: rgba(0,212,255,0.06); }
+  .oi-table tr.atm td:first-child { color: var(--accent); }
+
+  .pos { color: var(--bull) !important; }
+  .neg { color: var(--bear) !important; }
+
+  /* ── METRIC CARDS ── */
+  .metrics-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+
+  .metric-card {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px 16px;
+    position: relative;
+  }
+  .metric-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--border);
+    border-radius: 0 0 4px 4px;
+  }
+  .metric-card.bull::after { background: var(--bull); }
+  .metric-card.bear::after { background: var(--bear); }
+  .metric-card.neutral::after { background: var(--accent); }
+
+  .metric-label { font-size: 9px; color: var(--text3); letter-spacing: 0.15em; text-transform: uppercase; }
+  .metric-val { font-family: 'Syne', sans-serif; font-size: 22px; font-weight: 700; margin: 6px 0 2px; color: #fff; }
+  .metric-val.bull { color: var(--bull); }
+  .metric-val.bear { color: var(--bear); }
+  .metric-val.accent { color: var(--accent); }
+  .metric-note { font-size: 9px; color: var(--text3); }
+
+  /* ── MANUAL INPUT SECTION ── */
+  .manual-section {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .manual-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .manual-field {
+    padding: 14px 16px;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .manual-field label { font-size: 9px; color: var(--text3); letter-spacing: 0.15em; text-transform: uppercase; display: block; margin-bottom: 6px; }
+  .manual-field input, .manual-field select {
+    width: 100%;
+    background: var(--bg3);
+    border: 1px solid var(--border2);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    padding: 8px 10px;
+    outline: none;
+    transition: border-color 0.2s;
+    border-radius: 2px;
+  }
+  .manual-field input:focus, .manual-field select:focus { border-color: var(--accent); }
+  .manual-field select option { background: var(--bg3); }
+
+  /* ── PCR / SUPPORT RESIST ── */
+  .analysis-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 700px) { .analysis-row { grid-template-columns: 1fr; } }
+
+  .sr-panel { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; padding: 16px; }
+  .sr-list { list-style: none; margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .sr-item { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-radius: 2px; }
+  .sr-item.support { background: rgba(0,230,118,0.05); border-left: 2px solid var(--bull); }
+  .sr-item.resist { background: rgba(255,61,90,0.05); border-left: 2px solid var(--bear); }
+  .sr-item.atm { background: rgba(0,212,255,0.05); border-left: 2px solid var(--accent); }
+  .sr-label { font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; }
+  .sr-item.support .sr-label { color: var(--bull2); }
+  .sr-item.resist .sr-label { color: var(--bear2); }
+  .sr-item.atm .sr-label { color: var(--accent2); }
+  .sr-val { font-size: 13px; font-weight: 700; color: #fff; }
+  .sr-oi { font-size: 9px; color: var(--text3); }
+
+  /* ── TRADE PLAN ── */
+  .trade-plan {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    display: none;
+  }
+
+  .trade-plan-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+  @media (max-width: 600px) { .trade-plan-grid { grid-template-columns: 1fr; } }
+
+  .trade-plan-cell {
+    padding: 16px 20px;
+    border-right: 1px solid var(--border);
+  }
+  .trade-plan-cell:last-child { border-right: none; }
+  .tpc-label { font-size: 9px; color: var(--text3); letter-spacing: 0.2em; text-transform: uppercase; }
+  .tpc-val { font-family: 'Syne', sans-serif; font-size: 20px; font-weight: 700; margin-top: 6px; color: #fff; }
+  .tpc-val.bull { color: var(--bull); }
+  .tpc-val.bear { color: var(--bear); }
+  .tpc-val.warn { color: var(--warn); }
+  .tpc-note { font-size: 9px; color: var(--text3); margin-top: 4px; }
+
+  /* ── FOOTER ── */
+  footer {
+    padding: 16px 28px;
+    border-top: 1px solid var(--border);
+    font-size: 9px;
+    color: var(--text3);
+    letter-spacing: 0.1em;
+    text-align: center;
+    background: var(--bg2);
+  }
+  footer strong { color: var(--text2); }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  /* ── EMPTY STATE ── */
+  .empty-state { padding: 32px; text-align: center; color: var(--text3); font-size: 10px; letter-spacing: 0.1em; }
+  .empty-state .icon { font-size: 28px; margin-bottom: 8px; opacity: 0.4; }
+
+  /* ── LOADING ── */
+  .loading { display: none; align-items: center; gap: 10px; font-size: 10px; color: var(--accent); letter-spacing: 0.1em; }
+  .loading.show { display: flex; }
+  .loading-bar { width: 80px; height: 2px; background: var(--border); border-radius: 2px; overflow: hidden; }
+  .loading-fill { height: 100%; background: var(--accent); animation: load 1s infinite; }
+  @keyframes load { 0% { width: 0; margin-left: 0; } 50% { width: 60%; margin-left: 20%; } 100% { width: 0; margin-left: 100%; } }
+
+  .section-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--text3);
+    padding: 8px 0 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 12px;
+  }
+
+  /* ── AI ANALYSIS PANEL ── */
+  .ai-panel {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    display: none;
+  }
+
+  .ai-response {
+    padding: 16px 20px;
+    font-size: 11px;
+    line-height: 1.9;
+    color: var(--text2);
+    letter-spacing: 0.03em;
+    white-space: pre-wrap;
+  }
+
+  .tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-right: 4px;
+  }
+  .tag.ce { background: rgba(0,230,118,0.12); color: var(--bull); border: 1px solid var(--bull2); }
+  .tag.pe { background: rgba(255,61,90,0.12); color: var(--bear); border: 1px solid var(--bear2); }
+  .tag.neutral { background: rgba(0,212,255,0.08); color: var(--accent); border: 1px solid var(--accent2); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo">RAY <span>OPTIONS</span> INTELLIGENCE</div>
+    <div class="header-tag">NSE F&amp;O Signal Engine · CE / PE Buy Detector</div>
+  </div>
+  <div style="display:flex;align-items:center;gap:20px">
+    <div class="live-indicator">
+      <div class="pulse"></div>
+      SIGNAL READY
+    </div>
+  </div>
+</header>
+
+<div class="main">
+
+  <!-- ══ SECTION: UPLOAD ══ -->
+  <div class="section-title">01 — Upload NSE Option Chain Data</div>
+  <div class="upload-section">
+    <div class="upload-card" id="card-oi">
+      <label class="upload-label" for="file-oi">
+        <div class="upload-icon">📊</div>
+        <div class="upload-title">OI + OI Change</div>
+        <div class="upload-sub">CSV / XLSX from NSE · Option Chain</div>
+        <div class="upload-status" id="status-oi">Click to upload</div>
+      </label>
+      <input type="file" id="file-oi" accept=".csv,.xlsx,.xls">
+    </div>
+
+    <div class="upload-card" id="card-pcr">
+      <label class="upload-label" for="file-pcr">
+        <div class="upload-icon">⚖️</div>
+        <div class="upload-title">PCR Data</div>
+        <div class="upload-sub">Put-Call Ratio CSV · Optional</div>
+        <div class="upload-status" id="status-pcr">Click to upload</div>
+      </label>
+      <input type="file" id="file-pcr" accept=".csv,.xlsx,.xls">
+    </div>
+
+    <div class="upload-card" id="card-vwap">
+      <label class="upload-label" for="file-vwap">
+        <div class="upload-icon">📈</div>
+        <div class="upload-title">VWAP / Price Data</div>
+        <div class="upload-sub">Intraday OHLCV CSV · Optional</div>
+        <div class="upload-status" id="status-vwap">Click to upload</div>
+      </label>
+      <input type="file" id="file-vwap" accept=".csv,.xlsx,.xls">
+    </div>
+
+    <div class="upload-card" id="card-iv">
+      <label class="upload-label" for="file-iv">
+        <div class="upload-icon">🌡️</div>
+        <div class="upload-title">IV / Greeks</div>
+        <div class="upload-sub">Implied Volatility CSV · Optional</div>
+        <div class="upload-status" id="status-iv">Click to upload</div>
+      </label>
+      <input type="file" id="file-iv" accept=".csv,.xlsx,.xls">
+    </div>
+  </div>
+
+  <!-- ══ SECTION: MANUAL INPUTS ══ -->
+  <div class="manual-section">
+    <div class="panel-header">
+      <div class="panel-title">02 — Manual / Real-Time Inputs</div>
+      <span class="panel-badge neutral">KEY PARAMS</span>
+    </div>
+    <div class="manual-grid">
+      <div class="manual-field">
+        <label>Underlying (Spot)</label>
+        <input type="number" id="inp-spot" placeholder="e.g. 23450" step="0.5">
+      </div>
+      <div class="manual-field">
+        <label>Expiry Type</label>
+        <select id="inp-expiry">
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+          <option value="next-weekly">Next Weekly</option>
+        </select>
+      </div>
+      <div class="manual-field">
+        <label>Index / Stock</label>
+        <select id="inp-instrument">
+          <option value="NIFTY">NIFTY</option>
+          <option value="BANKNIFTY">BANKNIFTY</option>
+          <option value="FINNIFTY">FINNIFTY</option>
+          <option value="MIDCPNIFTY">MIDCPNIFTY</option>
+          <option value="STOCK">STOCK F&O</option>
+        </select>
+      </div>
+      <div class="manual-field">
+        <label>Trend (Price Action)</label>
+        <select id="inp-trend">
+          <option value="bull">Bullish</option>
+          <option value="bear">Bearish</option>
+          <option value="neutral">Sideways / Neutral</option>
+          <option value="unknown">Unknown</option>
+        </select>
+      </div>
+      <div class="manual-field">
+        <label>PCR (Manual)</label>
+        <input type="number" id="inp-pcr" placeholder="e.g. 1.25" step="0.01">
+      </div>
+      <div class="manual-field">
+        <label>Max Pain Strike</label>
+        <input type="number" id="inp-maxpain" placeholder="e.g. 23400" step="50">
+      </div>
+      <div class="manual-field">
+        <label>VIX / India VIX</label>
+        <input type="number" id="inp-vix" placeholder="e.g. 13.5" step="0.1">
+      </div>
+      <div class="manual-field">
+        <label>Time to Expiry (Days)</label>
+        <input type="number" id="inp-dte" placeholder="e.g. 3" step="1" min="0">
+      </div>
+      <div class="manual-field">
+        <label>CE OI (ATM) — Lacs</label>
+        <input type="number" id="inp-ce-oi" placeholder="e.g. 8500">
+      </div>
+      <div class="manual-field">
+        <label>PE OI (ATM) — Lacs</label>
+        <input type="number" id="inp-pe-oi" placeholder="e.g. 6200">
+      </div>
+      <div class="manual-field">
+        <label>CE OI Change — Lacs</label>
+        <input type="number" id="inp-ce-oichg" placeholder="e.g. +1200" step="1">
+      </div>
+      <div class="manual-field">
+        <label>PE OI Change — Lacs</label>
+        <input type="number" id="inp-pe-oichg" placeholder="e.g. -400" step="1">
+      </div>
+      <div class="manual-field">
+        <label>CE LTP (ATM)</label>
+        <input type="number" id="inp-ce-ltp" placeholder="e.g. 120" step="0.5">
+      </div>
+      <div class="manual-field">
+        <label>PE LTP (ATM)</label>
+        <input type="number" id="inp-pe-ltp" placeholder="e.g. 85" step="0.5">
+      </div>
+      <div class="manual-field">
+        <label>CE IV %</label>
+        <input type="number" id="inp-ce-iv" placeholder="e.g. 12.5" step="0.1">
+      </div>
+      <div class="manual-field">
+        <label>PE IV %</label>
+        <input type="number" id="inp-pe-iv" placeholder="e.g. 14.2" step="0.1">
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ ANALYZE ROW ══ -->
+  <div class="analyze-row">
+    <button class="btn-analyze" id="btn-analyze">⚡ GENERATE SIGNAL</button>
+    <button class="btn-clear" id="btn-clear">CLEAR ALL</button>
+    <div class="loading" id="loading">
+      <div class="loading-bar"><div class="loading-fill"></div></div>
+      COMPUTING...
+    </div>
+    <div class="manual-note">Upload files OR fill manual inputs. Works with both.</div>
+  </div>
+
+  <!-- ══ SIGNAL BANNER ══ -->
+  <div class="signal-banner" id="signal-banner">
+    <div class="signal-top">
+      <div>
+        <div class="signal-action" id="signal-action">—</div>
+        <div class="signal-sub" id="signal-sub">—</div>
+      </div>
+      <div class="confidence-wrap">
+        <div class="confidence-label">Confluence Score</div>
+        <div class="confidence-val" id="confidence-val">—</div>
+      </div>
+    </div>
+
+    <div class="score-grid" id="score-grid"></div>
+
+    <div class="signal-reasoning" id="signal-reasoning"></div>
+  </div>
+
+  <!-- ══ TRADE PLAN ══ -->
+  <div class="trade-plan" id="trade-plan">
+    <div class="panel-header">
+      <div class="panel-title">Trade Plan</div>
+      <span class="panel-badge" id="trade-badge">—</span>
+    </div>
+    <div class="trade-plan-grid">
+      <div class="trade-plan-cell">
+        <div class="tpc-label">Entry Strike</div>
+        <div class="tpc-val" id="tp-entry">—</div>
+        <div class="tpc-note" id="tp-entry-note">—</div>
+      </div>
+      <div class="trade-plan-cell">
+        <div class="tpc-label">Stop Loss</div>
+        <div class="tpc-val warn" id="tp-sl">—</div>
+        <div class="tpc-note">30% of premium</div>
+      </div>
+      <div class="trade-plan-cell">
+        <div class="tpc-label">Target</div>
+        <div class="tpc-val bull" id="tp-tgt">—</div>
+        <div class="tpc-note">1:2 Risk-Reward</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ KEY METRICS ══ -->
+  <div class="section-title">03 — Key Metrics Dashboard</div>
+  <div class="metrics-row" id="metrics-row">
+    <div class="metric-card neutral">
+      <div class="metric-label">PCR (OI Based)</div>
+      <div class="metric-val accent" id="m-pcr">—</div>
+      <div class="metric-note">Put-Call Ratio</div>
+    </div>
+    <div class="metric-card neutral">
+      <div class="metric-label">CE OI Build</div>
+      <div class="metric-val" id="m-ce-build">—</div>
+      <div class="metric-note">ATM CE OI Change</div>
+    </div>
+    <div class="metric-card neutral">
+      <div class="metric-label">PE OI Build</div>
+      <div class="metric-val" id="m-pe-build">—</div>
+      <div class="metric-note">ATM PE OI Change</div>
+    </div>
+    <div class="metric-card neutral">
+      <div class="metric-label">India VIX</div>
+      <div class="metric-val" id="m-vix">—</div>
+      <div class="metric-note">Volatility Index</div>
+    </div>
+    <div class="metric-card neutral">
+      <div class="metric-label">IV Skew</div>
+      <div class="metric-val" id="m-iv-skew">—</div>
+      <div class="metric-note">PE IV − CE IV</div>
+    </div>
+    <div class="metric-card neutral">
+      <div class="metric-label">Max Pain</div>
+      <div class="metric-val accent" id="m-maxpain">—</div>
+      <div class="metric-note">Settlement magnet</div>
+    </div>
+  </div>
+
+  <!-- ══ OI TABLE + SR LEVELS ══ -->
+  <div class="data-grid">
+    <div class="data-panel">
+      <div class="panel-header">
+        <div class="panel-title">OI Chain — Parsed Data</div>
+        <span class="panel-badge neutral" id="oi-badge">WAITING</span>
+      </div>
+      <div class="oi-table-wrap">
+        <table class="oi-table" id="oi-table">
+          <thead>
+            <tr>
+              <th>STRIKE</th>
+              <th>CE OI</th>
+              <th>CE Δ OI</th>
+              <th>CE LTP</th>
+              <th>PE OI</th>
+              <th>PE Δ OI</th>
+              <th>PE LTP</th>
+              <th>PCR</th>
+            </tr>
+          </thead>
+          <tbody id="oi-tbody">
+            <tr><td colspan="8" class="empty-state"><div class="icon">📂</div>Upload option chain CSV / XLSX to view data</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="analysis-row" style="display:flex;flex-direction:column;gap:20px">
+      <div class="sr-panel">
+        <div class="panel-title" style="font-family:Syne,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;">Support &amp; Resistance (OI Wall)</div>
+        <ul class="sr-list" id="sr-list">
+          <li style="font-size:10px;color:var(--text3);padding:20px 0;text-align:center">Run analysis to detect OI walls</li>
+        </ul>
+      </div>
+
+      <div class="sr-panel">
+        <div class="panel-title" style="font-family:Syne,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;">Signal Logic Used</div>
+        <div id="signal-logic" style="font-size:10px;color:var(--text3);margin-top:12px;line-height:1.8;">
+          Run analysis to see detailed confluence factors.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ AI DEEP ANALYSIS ══ -->
+  <div class="ai-panel" id="ai-panel">
+    <div class="panel-header">
+      <div class="panel-title">AI Deep Analysis — Claude</div>
+      <span class="panel-badge neutral">CLAUDE SONNET</span>
+    </div>
+    <div class="ai-response" id="ai-response">—</div>
+  </div>
+
+</div>
+
+<footer>
+  <strong>RAY OPTIONS INTELLIGENCE</strong> · For educational &amp; research use only · Not SEBI registered investment advice · Always use SL · Trade responsibly
+</footer>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// DATA STORE
+// ═══════════════════════════════════════════════════════
+let uploadedData = {
+  oi: null,
+  pcr: null,
+  vwap: null,
+  iv: null
+};
+
+let parsedOIRows = [];
+
+// ═══════════════════════════════════════════════════════
+// FILE UPLOAD HANDLERS
+// ═══════════════════════════════════════════════════════
+function setupUpload(fileId, cardId, statusId, key) {
+  const input = document.getElementById(fileId);
+  const card = document.getElementById(cardId);
+  const status = document.getElementById(statusId);
+
+  input.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    status.textContent = 'Parsing...';
+    status.className = 'upload-status';
+
+    try {
+      const data = await readFile(file);
+      uploadedData[key] = data;
+      status.textContent = `✓ ${file.name} (${data.length} rows)`;
+      status.className = 'upload-status ok';
+      card.classList.add('loaded');
+
+      if (key === 'oi') processOIData(data);
+    } catch(err) {
+      status.textContent = '✗ Error parsing file';
+      status.className = 'upload-status';
+      console.error(err);
+    }
+  });
+}
+
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const wb = XLSX.read(e.target.result, { type: 'binary' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const json = XLSX.utils.sheet_to_json(ws, { defval: '' });
+        resolve(json);
+      } catch(err) { reject(err); }
+    };
+    reader.onerror = reject;
+    reader.readAsBinaryString(file);
+  });
+}
+
+setupUpload('file-oi', 'card-oi', 'status-oi', 'oi');
+setupUpload('file-pcr', 'card-pcr', 'status-pcr', 'pcr');
+setupUpload('file-vwap', 'card-vwap', 'status-vwap', 'vwap');
+setupUpload('file-iv', 'card-iv', 'status-iv', 'iv');
+
+// ═══════════════════════════════════════════════════════
+// OI DATA PROCESSOR — handles NSE option chain format
+// ═══════════════════════════════════════════════════════
+function findCol(row, candidates) {
+  const keys = Object.keys(row).map(k => k.toLowerCase().trim());
+  for (let c of candidates) {
+    const idx = keys.findIndex(k => k.includes(c.toLowerCase()));
+    if (idx !== -1) return Object.keys(row)[idx];
+  }
+  return null;
+}
+
+function processOIData(data) {
+  if (!data || data.length === 0) return;
+
+  const sample = data[0];
+
+  // Try to map columns
+  const cols = {
+    strike: findCol(sample, ['strike', 'strike price', 'strike_price', 'sp']),
+    ceOI: findCol(sample, ['ce oi', 'call oi', 'ce_oi', 'calls oi', 'oi.1', 'oi_ce']),
+    ceOIChg: findCol(sample, ['ce oi chng', 'ce_oi_chng', 'call oi chg', 'chng in oi', 'oi change ce']),
+    ceLTP: findCol(sample, ['ce ltp', 'call ltp', 'ltp.1', 'ce_ltp']),
+    peOI: findCol(sample, ['pe oi', 'put oi', 'pe_oi', 'puts oi']),
+    peOIChg: findCol(sample, ['pe oi chng', 'pe_oi_chng', 'put oi chg', 'oi change pe']),
+    peLTP: findCol(sample, ['pe ltp', 'put ltp', 'pe_ltp']),
+  };
+
+  // If columns not found, try positional (NSE standard format)
+  const allCols = Object.keys(sample);
+
+  parsedOIRows = data
+    .map(row => {
+      const strike = parseFloat(row[cols.strike] || row[allCols[11]] || 0);
+      const ceOI = parseFloat(row[cols.ceOI] || row[allCols[1]] || 0);
+      const ceOIChg = parseFloat(row[cols.ceOIChg] || row[allCols[2]] || 0);
+      const ceLTP = parseFloat(row[cols.ceLTP] || row[allCols[5]] || 0);
+      const peOI = parseFloat(row[cols.peOI] || row[allCols[21]] || 0);
+      const peOIChg = parseFloat(row[cols.peOIChg] || row[allCols[22]] || 0);
+      const peLTP = parseFloat(row[cols.peLTP] || row[allCols[17]] || 0);
+      return { strike, ceOI, ceOIChg, ceLTP, peOI, peOIChg, peLTP };
+    })
+    .filter(r => r.strike > 0)
+    .sort((a, b) => a.strike - b.strike);
+
+  renderOITable(parsedOIRows);
+  document.getElementById('oi-badge').textContent = `${parsedOIRows.length} STRIKES`;
+  document.getElementById('oi-badge').className = 'panel-badge neutral';
+}
+
+function renderOITable(rows) {
+  const spot = parseFloat(document.getElementById('inp-spot').value) || estimateSpot(rows);
+  const tbody = document.getElementById('oi-tbody');
+
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-state"><div class="icon">📂</div>No data</td></tr>`;
+    return;
+  }
+
+  const atm = rows.reduce((best, r) => Math.abs(r.strike - spot) < Math.abs(best.strike - spot) ? r : best, rows[0]);
+
+  tbody.innerHTML = rows.map(r => {
+    const isATM = r.strike === atm.strike;
+    const pcr = r.ceOI > 0 ? (r.peOI / r.ceOI).toFixed(2) : '—';
+    const ceChgClass = r.ceOIChg > 0 ? 'pos' : r.ceOIChg < 0 ? 'neg' : '';
+    const peChgClass = r.peOIChg > 0 ? 'pos' : r.peOIChg < 0 ? 'neg' : '';
+    return `<tr class="${isATM ? 'atm' : ''}">
+      <td>${r.strike}${isATM ? ' ◀ ATM' : ''}</td>
+      <td>${fmtN(r.ceOI)}</td>
+      <td class="${ceChgClass}">${r.ceOIChg >= 0 ? '+' : ''}${fmtN(r.ceOIChg)}</td>
+      <td>${r.ceLTP > 0 ? r.ceLTP.toFixed(2) : '—'}</td>
+      <td>${fmtN(r.peOI)}</td>
+      <td class="${peChgClass}">${r.peOIChg >= 0 ? '+' : ''}${fmtN(r.peOIChg)}</td>
+      <td>${r.peLTP > 0 ? r.peLTP.toFixed(2) : '—'}</td>
+      <td>${pcr}</td>
+    </tr>`;
+  }).join('');
+}
+
+function fmtN(n) {
+  if (!n || isNaN(n)) return '—';
+  if (Math.abs(n) >= 1e5) return (n / 1e5).toFixed(1) + 'L';
+  if (Math.abs(n) >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+  return n.toFixed(0);
+}
+
+function estimateSpot(rows) {
+  if (!rows.length) return 0;
+  const mid = Math.floor(rows.length / 2);
+  return rows[mid].strike;
+}
+
+// ═══════════════════════════════════════════════════════
+// MAIN SIGNAL ENGINE
+// ═══════════════════════════════════════════════════════
+document.getElementById('btn-analyze').addEventListener('click', runAnalysis);
+document.getElementById('btn-clear').addEventListener('click', clearAll);
+
+function getInp(id) { return document.getElementById(id).value; }
+function getInpF(id) { const v = parseFloat(getInp(id)); return isNaN(v) ? null : v; }
+
+async function runAnalysis() {
+  const loading = document.getElementById('loading');
+  loading.classList.add('show');
+
+  await new Promise(r => setTimeout(r, 400));
+
+  // ── Pull all inputs ──
+  const spot = getInpF('inp-spot');
+  const pcr_manual = getInpF('inp-pcr');
+  const maxpain = getInpF('inp-maxpain');
+  const vix = getInpF('inp-vix');
+  const dte = getInpF('inp-dte');
+  const ce_oi = getInpF('inp-ce-oi');
+  const pe_oi = getInpF('inp-pe-oi');
+  const ce_oichg = getInpF('inp-ce-oichg');
+  const pe_oichg = getInpF('inp-pe-oichg');
+  const ce_ltp = getInpF('inp-ce-ltp');
+  const pe_ltp = getInpF('inp-pe-ltp');
+  const ce_iv = getInpF('inp-ce-iv');
+  const pe_iv = getInpF('inp-pe-iv');
+  const trend = getInp('inp-trend');
+  const instrument = getInp('inp-instrument');
+  const expiry = getInp('inp-expiry');
+
+  // ── Get OI from uploaded data if available ──
+  let computedSpot = spot;
+  let oiRows = parsedOIRows;
+
+  if (!computedSpot && oiRows.length > 0) computedSpot = estimateSpot(oiRows);
+
+  // If OI uploaded but not manually entered, compute PCR
+  let computed_pcr = pcr_manual;
+  let ceOIMax = null, peOIMax = null, ceMaxStrike = null, peMaxStrike = null;
+
+  if (oiRows.length > 0 && computedSpot) {
+    renderOITable(oiRows);
+
+    // Total OI based PCR
+    const totalCEOI = oiRows.reduce((s, r) => s + (r.ceOI || 0), 0);
+    const totalPEOI = oiRows.reduce((s, r) => s + (r.peOI || 0), 0);
+    if (totalCEOI > 0 && !computed_pcr) computed_pcr = totalPEOI / totalCEOI;
+
+    // Max OI strikes (resistance = max CE OI, support = max PE OI)
+    const maxCE = oiRows.reduce((best, r) => r.ceOI > best.ceOI ? r : best, oiRows[0]);
+    const maxPE = oiRows.reduce((best, r) => r.peOI > best.peOI ? r : best, oiRows[0]);
+    ceOIMax = maxCE.ceOI; ceMaxStrike = maxCE.strike;
+    peOIMax = maxPE.peOI; peMaxStrike = maxPE.strike;
+
+    renderSRLevels(oiRows, computedSpot);
+  }
+
+  // ── SCORE COMPUTATION ──
+  // Each factor returns { score: -100 to +100, label, weight }
+  // + = bullish (buy CE), - = bearish (buy PE)
+  const factors = [];
+
+  // 1. PCR
+  const pcr = computed_pcr || pcr_manual;
+  if (pcr !== null) {
+    let pcrScore = 0;
+    if (pcr > 1.5) pcrScore = -70;       // Extreme PE writing = bearish hedge but also oversold
+    else if (pcr > 1.2) pcrScore = -40;  // PE heavy = mild bearish
+    else if (pcr > 0.8) pcrScore = 20;   // Neutral to slight bull
+    else if (pcr > 0.5) pcrScore = 60;   // CE heavy OI = support from writers = bullish
+    else pcrScore = 80;                  // Very low PCR = strong bull
+    factors.push({ label: 'PCR', value: pcr.toFixed(2), score: pcrScore, weight: 2, desc: pcr > 1.2 ? 'PE loaded — mild bearish' : pcr < 0.8 ? 'CE loaded — bullish bias' : 'Neutral PCR zone' });
+  }
+
+  // 2. CE OI Change (ATM)
+  const ceOIChgVal = ce_oichg !== null ? ce_oichg : (oiRows.length > 0 && computedSpot ? atmRow(oiRows, computedSpot)?.ceOIChg : null);
+  const peOIChgVal = pe_oichg !== null ? pe_oichg : (oiRows.length > 0 && computedSpot ? atmRow(oiRows, computedSpot)?.peOIChg : null);
+
+  if (ceOIChgVal !== null) {
+    // CE OI increase + price up = Short covering (bull) or Short build (bear)
+    const s = ceOIChgVal > 0 ? -50 : 50; // CE OI building = resistance = bearish for spot
+    factors.push({ label: 'CE OI Δ', value: (ceOIChgVal >= 0 ? '+' : '') + fmtN(ceOIChgVal), score: s, weight: 2, desc: ceOIChgVal > 0 ? 'CE writers adding — resistance building' : 'CE OI unwinding — bullish signal' });
+  }
+
+  if (peOIChgVal !== null) {
+    const s = peOIChgVal > 0 ? 50 : -50; // PE OI building = support = bullish for spot
+    factors.push({ label: 'PE OI Δ', value: (peOIChgVal >= 0 ? '+' : '') + fmtN(peOIChgVal), score: s, weight: 2, desc: peOIChgVal > 0 ? 'PE writers adding — support building' : 'PE OI unwinding — bearish signal' });
+  }
+
+  // 3. VIX
+  if (vix !== null) {
+    let vixScore = 0;
+    if (vix < 12) vixScore = 40;         // Low VIX = complacency, buy CE
+    else if (vix < 16) vixScore = 20;
+    else if (vix < 20) vixScore = -10;
+    else if (vix < 25) vixScore = -40;   // High VIX = buy PE
+    else vixScore = -70;                 // Fear spike = buy PE
+    factors.push({ label: 'India VIX', value: vix.toFixed(1), score: vixScore, weight: 1.5, desc: vix < 16 ? 'Low VIX — premium cheap, buy CE' : vix > 20 ? 'High VIX — fear, buy PE or avoid' : 'Moderate VIX' });
+  }
+
+  // 4. IV Skew
+  if (ce_iv !== null && pe_iv !== null) {
+    const skew = pe_iv - ce_iv;
+    let skewScore = 0;
+    if (skew > 3) skewScore = -60;       // PE IV much higher = bearish fear
+    else if (skew > 1) skewScore = -25;
+    else if (skew < -3) skewScore = 60;  // CE IV higher = bull rush
+    else if (skew < -1) skewScore = 25;
+    factors.push({ label: 'IV Skew', value: (skew >= 0 ? '+' : '') + skew.toFixed(1) + '%', score: skewScore, weight: 1.5, desc: skew > 2 ? 'PE IV premium — fear skew bearish' : skew < -2 ? 'CE IV premium — bullish demand' : 'Skew balanced' });
+  }
+
+  // 5. Trend (price action)
+  if (trend) {
+    let trendScore = { bull: 70, bear: -70, neutral: 0, unknown: 0 }[trend];
+    factors.push({ label: 'Price Trend', value: trend.toUpperCase(), score: trendScore, weight: 2.5, desc: trend === 'bull' ? 'Bullish PA — CE aligned' : trend === 'bear' ? 'Bearish PA — PE aligned' : 'No clear trend' });
+  }
+
+  // 6. Max Pain vs Spot
+  if (maxpain && computedSpot) {
+    const diff = computedSpot - maxpain;
+    const pct = diff / maxpain * 100;
+    let mpScore = 0;
+    if (pct > 1) mpScore = -40;        // Spot above max pain = magnet pulls down
+    else if (pct < -1) mpScore = 40;   // Spot below max pain = magnet pulls up
+    else mpScore = 0;
+    factors.push({ label: 'Max Pain', value: maxpain, score: mpScore, weight: 1, desc: pct > 0 ? `Spot ${pct.toFixed(1)}% above max pain — gravitational pull down` : `Spot ${Math.abs(pct).toFixed(1)}% below max pain — pull up` });
+  }
+
+  // 7. DTE
+  if (dte !== null) {
+    let dteScore = 0;
+    if (dte <= 1) dteScore = 0; // Avoid options day of expiry unless very confident
+    else if (dte <= 3) dteScore = 10; // Weekly expiry — decay risk
+    else dteScore = 20; // More time, better for buyers
+    factors.push({ label: 'DTE', value: dte + 'd', score: dteScore, weight: 0.5, desc: dte <= 1 ? 'Expiry day — extreme theta decay risk' : dte <= 3 ? 'Near expiry — be precise on entry' : 'Decent DTE for option buying' });
+  }
+
+  // 8. OI wall proximity (from uploaded data)
+  if (computedSpot && ceMaxStrike && peMaxStrike) {
+    const toResist = ceMaxStrike - computedSpot;
+    const toSupport = computedSpot - peMaxStrike;
+    let wallScore = 0;
+    if (toResist < toSupport) wallScore = -40; // Closer to CE wall = resistance near
+    else if (toSupport < toResist) wallScore = 40; // Closer to PE wall = support near
+    factors.push({ label: 'OI Wall', value: `CE@${ceMaxStrike} PE@${peMaxStrike}`, score: wallScore, weight: 1.5, desc: `Max CE OI wall at ${ceMaxStrike} (resistance), Max PE OI at ${peMaxStrike} (support)` });
+  }
+
+  // ── COMPUTE FINAL SCORE ──
+  if (factors.length === 0) {
+    loading.classList.remove('show');
+    alert('Please fill at least some inputs or upload OI data to generate a signal.');
+    return;
+  }
+
+  const totalWeight = factors.reduce((s, f) => s + f.weight, 0);
+  const weightedScore = factors.reduce((s, f) => s + (f.score * f.weight), 0) / totalWeight;
+  const confidence = Math.min(Math.abs(weightedScore), 100);
+  const confidencePct = Math.round(confidence);
+
+  let action, subtext, bannerClass, tradeType;
+  if (weightedScore > 25) {
+    action = '🟢 BUY CE'; subtext = 'Bullish confluence — Call Option buying signal';
+    bannerClass = 'bull'; tradeType = 'CE';
+  } else if (weightedScore < -25) {
+    action = '🔴 BUY PE'; subtext = 'Bearish confluence — Put Option buying signal';
+    bannerClass = 'bear'; tradeType = 'PE';
+  } else {
+    action = '⚪ NO TRADE'; subtext = 'Insufficient confluence — Avoid option buying';
+    bannerClass = 'neutral'; tradeType = null;
+  }
+
+  // ── RENDER SIGNAL ──
+  const banner = document.getElementById('signal-banner');
+  banner.className = `signal-banner ${bannerClass}`;
+  banner.style.display = 'block';
+
+  document.getElementById('signal-action').textContent = action;
+  document.getElementById('signal-sub').textContent = subtext;
+  document.getElementById('confidence-val').textContent = confidencePct + '%';
+
+  // Score bars
+  const scoreGrid = document.getElementById('score-grid');
+  scoreGrid.innerHTML = factors.map(f => {
+    const barPct = Math.abs(f.score);
+    const barClass = f.score > 0 ? 'bull' : f.score < 0 ? 'bear' : 'neutral';
+    return `<div class="score-item">
+      <div class="score-item-label">${f.label} <span>${f.value !== undefined && f.value !== null ? f.value : ''}</span></div>
+      <div class="score-bar-bg"><div class="score-bar-fill ${barClass}" style="width:${barPct}%"></div></div>
+    </div>`;
+  }).join('');
+
+  // Reasoning
+  const bullFactors = factors.filter(f => f.score > 0);
+  const bearFactors = factors.filter(f => f.score < 0);
+  const reasoningHtml = `
+<strong>BULLISH FACTORS (${bullFactors.length}):</strong> ${bullFactors.map(f => f.desc).join(' · ') || 'None'}
+
+<strong>BEARISH FACTORS (${bearFactors.length}):</strong> ${bearFactors.map(f => f.desc).join(' · ') || 'None'}
+
+<strong>COMPOSITE SCORE:</strong> ${weightedScore.toFixed(1)} / 100 | <strong>SIGNAL STRENGTH:</strong> ${confidence < 30 ? '⚠ WEAK — avoid' : confidence < 60 ? '◈ MODERATE — small size' : '◉ STRONG — standard size'}`;
+  document.getElementById('signal-reasoning').textContent = reasoningHtml.replace(/<[^>]+>/g, '').trim();
+  document.getElementById('signal-reasoning').innerHTML = reasoningHtml;
+
+  // Signal logic
+  document.getElementById('signal-logic').innerHTML = factors.map(f =>
+    `<div style="margin-bottom:6px"><span style="color:${f.score > 0 ? 'var(--bull)' : f.score < 0 ? 'var(--bear)' : 'var(--text3)'}">●</span> <strong style="color:var(--text)">${f.label}</strong>: ${f.desc}</div>`
+  ).join('');
+
+  // Metrics
+  updateMetrics(pcr, ceOIChgVal, peOIChgVal, vix, ce_iv, pe_iv, maxpain);
+
+  // Trade Plan
+  renderTradePlan(tradeType, bannerClass, computedSpot, ce_ltp, pe_ltp, expiry, instrument);
+
+  // AI Panel
+  await runAIAnalysis(factors, weightedScore, tradeType, instrument, computedSpot, pcr, vix, dte, expiry);
+
+  loading.classList.remove('show');
+}
+
+function atmRow(rows, spot) {
+  return rows.reduce((best, r) => Math.abs(r.strike - spot) < Math.abs(best.strike - spot) ? r : best, rows[0]);
+}
+
+function renderSRLevels(rows, spot) {
+  if (!rows.length || !spot) return;
+
+  // Top 3 CE OI = resistance, Top 3 PE OI = support
+  const topCE = [...rows].sort((a, b) => b.ceOI - a.ceOI).slice(0, 3);
+  const topPE = [...rows].sort((a, b) => b.peOI - a.peOI).slice(0, 3);
+  const atm = atmRow(rows, spot);
+
+  const srList = document.getElementById('sr-list');
+  srList.innerHTML = `
+    <li class="sr-item atm">
+      <div><div class="sr-label">ATM Strike</div><div class="sr-val">${atm.strike}</div></div>
+      <div class="sr-oi">Spot: ${spot}</div>
+    </li>
+    ${topCE.map((r, i) => `<li class="sr-item resist">
+      <div><div class="sr-label">Resistance ${i + 1}</div><div class="sr-val">${r.strike}</div></div>
+      <div class="sr-oi">CE OI: ${fmtN(r.ceOI)}</div>
+    </li>`).join('')}
+    ${topPE.map((r, i) => `<li class="sr-item support">
+      <div><div class="sr-label">Support ${i + 1}</div><div class="sr-val">${r.strike}</div></div>
+      <div class="sr-oi">PE OI: ${fmtN(r.peOI)}</div>
+    </li>`).join('')}
+  `;
+}
+
+function updateMetrics(pcr, ceOIChg, peOIChg, vix, ceIV, peIV, maxpain) {
+  const set = (id, val, cls) => {
+    const el = document.getElementById(id);
+    if (val !== null && val !== undefined) { el.textContent = val; if (cls) { el.className = `metric-val ${cls}`; } }
+  };
+
+  if (pcr !== null) set('m-pcr', pcr.toFixed(2), pcr > 1 ? 'bear' : 'bull');
+  if (ceOIChg !== null) set('m-ce-build', (ceOIChg >= 0 ? '+' : '') + fmtN(ceOIChg), ceOIChg > 0 ? 'bear' : 'bull');
+  if (peOIChg !== null) set('m-pe-build', (peOIChg >= 0 ? '+' : '') + fmtN(peOIChg), peOIChg > 0 ? 'bull' : 'bear');
+  if (vix !== null) set('m-vix', vix.toFixed(1), vix > 20 ? 'bear' : vix < 15 ? 'bull' : 'accent');
+  if (ceIV !== null && peIV !== null) {
+    const skew = (peIV - ceIV).toFixed(1);
+    set('m-iv-skew', (skew > 0 ? '+' : '') + skew + '%', skew > 0 ? 'bear' : 'bull');
+  }
+  if (maxpain !== null) set('m-maxpain', maxpain, 'accent');
+}
+
+function renderTradePlan(tradeType, cls, spot, ceLTP, peLTP, expiry, instrument) {
+  const plan = document.getElementById('trade-plan');
+  const badge = document.getElementById('trade-badge');
+
+  if (!tradeType) { plan.style.display = 'none'; return; }
+
+  plan.style.display = 'block';
+  badge.className = `panel-badge ${cls}`;
+  badge.textContent = tradeType === 'CE' ? 'CALL BUY' : 'PUT BUY';
+
+  const ltp = tradeType === 'CE' ? ceLTP : peLTP;
+  const atmStrike = spot ? Math.round(spot / 50) * 50 : null; // Approximate NIFTY ATM
+
+  document.getElementById('tp-entry').textContent = atmStrike ? `${atmStrike} ${tradeType}` : `ATM ${tradeType}`;
+  document.getElementById('tp-entry').className = `tpc-val ${cls}`;
+  document.getElementById('tp-entry-note').textContent = ltp ? `Approx premium ₹${ltp}` : 'ATM strike';
+
+  if (ltp) {
+    const sl = (ltp * 0.70).toFixed(0);
+    const tgt = (ltp * 1.50).toFixed(0);
+    document.getElementById('tp-sl').textContent = `₹${sl}`;
+    document.getElementById('tp-tgt').textContent = `₹${tgt}`;
+  } else {
+    document.getElementById('tp-sl').textContent = '30% of buy price';
+    document.getElementById('tp-tgt').textContent = '50% gain';
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// AI DEEP ANALYSIS
+// ═══════════════════════════════════════════════════════
+async function runAIAnalysis(factors, score, tradeType, instrument, spot, pcr, vix, dte, expiry) {
+  const aiPanel = document.getElementById('ai-panel');
+  const aiResponse = document.getElementById('ai-response');
+
+  aiPanel.style.display = 'block';
+  aiResponse.textContent = 'Consulting AI...';
+
+  const factorSummary = factors.map(f => `${f.label}: ${f.value ?? ''} (score ${f.score > 0 ? '+' : ''}${f.score})`).join(', ');
+
+  const prompt = `You are an expert NSE F&O options analyst. Based on these market signals, give a PRECISE options trading recommendation.
+
+INSTRUMENT: ${instrument}
+SPOT: ${spot || 'N/A'}
+COMPOSITE SIGNAL SCORE: ${score.toFixed(1)} (positive = bullish/CE, negative = bearish/PE)
+SIGNAL: ${tradeType ? `BUY ${tradeType}` : 'NO TRADE'}
+FACTORS: ${factorSummary}
+PCR: ${pcr?.toFixed(2) || 'N/A'}
+INDIA VIX: ${vix || 'N/A'}
+DTE: ${dte || 'N/A'} days
+EXPIRY TYPE: ${expiry}
+
+Give a concise analysis in this format:
+SIGNAL VERDICT: [Clear 1-line decision]
+REASONING: [Why this signal — 2-3 lines, technical]  
+KEY RISK: [Main risk to this trade]
+ENTRY STRATEGY: [ATM vs OTM, aggressive vs conservative]
+CAUTION: [Any specific warning for current setup]
+
+Be direct, no fluff. Use actual options terminology. Max 150 words.`;
+
+  try {
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    const data = await resp.json();
+    const text = data.content?.map(c => c.text || '').join('') || 'No response';
+    aiResponse.textContent = text;
+  } catch (err) {
+    aiResponse.textContent = 'AI analysis unavailable. Check your connection.';
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// CLEAR
+// ═══════════════════════════════════════════════════════
+function clearAll() {
+  uploadedData = { oi: null, pcr: null, vwap: null, iv: null };
+  parsedOIRows = [];
+
+  ['file-oi','file-pcr','file-vwap','file-iv'].forEach(id => { document.getElementById(id).value = ''; });
+  ['card-oi','card-pcr','card-vwap','card-iv'].forEach(id => { document.getElementById(id).classList.remove('loaded'); });
+  ['status-oi','status-pcr','status-vwap','status-iv'].forEach((id, i) => {
+    const el = document.getElementById(id); el.textContent = 'Click to upload'; el.className = 'upload-status';
+  });
+
+  ['inp-spot','inp-pcr','inp-maxpain','inp-vix','inp-dte','inp-ce-oi','inp-pe-oi','inp-ce-oichg','inp-pe-oichg','inp-ce-ltp','inp-pe-ltp','inp-ce-iv','inp-pe-iv'].forEach(id => {
+    document.getElementById(id).value = '';
+  });
+
+  document.getElementById('signal-banner').style.display = 'none';
+  document.getElementById('trade-plan').style.display = 'none';
+  document.getElementById('ai-panel').style.display = 'none';
+  document.getElementById('oi-tbody').innerHTML = `<tr><td colspan="8" class="empty-state"><div class="icon">📂</div>Upload option chain CSV / XLSX to view data</td></tr>`;
+  document.getElementById('sr-list').innerHTML = '<li style="font-size:10px;color:var(--text3);padding:20px 0;text-align:center">Run analysis to detect OI walls</li>';
+  document.getElementById('signal-logic').textContent = 'Run analysis to see detailed confluence factors.';
+  ['m-pcr','m-ce-build','m-pe-build','m-vix','m-iv-skew','m-maxpain'].forEach(id => { document.getElementById(id).textContent = '—'; document.getElementById(id).className = 'metric-val'; });
+}
+</script>
+</body>
+</html>
